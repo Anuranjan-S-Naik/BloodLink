@@ -6,7 +6,8 @@ __pycache__/
 *.pyc
 venv/
 .venv/
-bloodlink/.bloodlink-report-qa/
+LOGIN_CREDENTIALS.md
+bloodlink/docs/images/
+bloodlink/docs/templates/
+bloodlink/docs/qa-archive/
 bloodlink/database/bloodlink.sqlite3
-bloodlink/*.docx
-bloodlink/*.jpeg
