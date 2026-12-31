@@ -1,0 +1,7 @@
+dispatch.sqlite3*
+__pycache__/
+
+dispatch-relational.sqlite3*
+
+hospital-logins.csv
+hospital-logins.tmp

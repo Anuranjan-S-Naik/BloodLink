@@ -1,0 +1,110 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BloodLink | Bengaluru dispatch</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f3ec;color:#202f32;font:16px system-ui,sans-serif}main{max-width:1200px;margin:auto;padding:32px 4vw}header,section{margin-bottom:20px}header{display:flex;justify-content:space-between;align-items:center}h1{font: bold clamp(32px,5vw,56px) Georgia;margin:8px 0}h2{font: bold 24px Georgia;margin:0 0 16px}p{line-height:1.5}section{background:white;border:1px solid #dadcd5;border-radius:14px;padding:22px}a{color:#176466}button,select,input{font:inherit;border-radius:6px;padding:9px;border:1px solid #abb8b3}button{background:#873c42;color:white;cursor:pointer}form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;align-items:end}label{display:grid;gap:6px;font-size:14px}#map{width:100%;height:370px;position:relative;overflow:hidden;background:#e6ece7;border-radius:8px}#map img{position:absolute;width:256px;height:256px}#map button,#bank{position:absolute;transform:translate(-50%,-50%);border:2px solid white;border-radius:100%;width:27px;height:27px;padding:0;font-size:12px;box-shadow:0 1px 4px #666}#map button[aria-pressed=true]{background:#163d48;outline:2px solid #163d48}#bank{background:#563b14;color:white;text-align:center}#credit{position:absolute;bottom:0;right:0;background:white;font-size:11px}#stock{display:flex;gap:10px;flex-wrap:wrap}#stock span{padding:8px 12px;background:#f4efe9;border-radius:5px}table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:9px;border-bottom:1px solid #ddd}.scroll{overflow:auto}#notice{color:#78363d}small{color:#506369}
+nav{display:flex;gap:1rem;flex-wrap:wrap}nav a[aria-current]{font-weight:bold;border-bottom:2px solid}.journey{padding:10px;background:#edf4f2;margin:8px 0;border-radius:8px}.track{margin:8px 10px;height:27px;border-bottom:2px dashed #52796f;position:relative}.vehicle{position:absolute;font-size:22px;animation:drive 6s ease-in-out forwards}@keyframes drive{from{left:0}to{left:calc(100% - 28px)}}@media(prefers-reduced-motion:reduce){.vehicle{animation-duration:.01s}}@media(max-width:680px){header{display:block}}
+</style><link rel="stylesheet" href="/navigation.css"><main><nav class="workspace" aria-label="Main navigation"><strong>BloodLink</strong><a href="/doctor">Doctor portal</a><a href="/allocation">Allocation desk</a><a href="/schema">Database tables</a><a href="http://localhost:5173/">SQL console &#8599;</a><form method="post" action="/logout"><button type="submit">Sign out</button></form></nav><header><div><small>BloodLink / Bengaluru</small><h1>Hospital dispatch</h1></div></header>
+<section><h2>Distribution map</h2><div id="map" aria-label="Bengaluru hospital locations"></div><button id="overview" type="button" hidden>Show all hospitals</button><p id="trip" role="status"></p><div id="shipments"></div><p id="route"></p><small>Numbered markers are synthetic hospital sites. B marks the central supply bank.</small></section>
+<section><h2>Stock after pending requests</h2><div id="stock"></div><p><a href="/source.csv">Source dataset (CSV)</a> &middot; <a href="/units.csv">Current inventory export</a></p></section>
+<section id="requestPanel"><h2>Request blood</h2><form id="form"><label>Hospital<select id="hospital"></select></label><fieldset class="blood-lines"><legend>Blood requirements</legend><div id="lines"></div><button type="button" id="addLine">+ Add blood group</button></fieldset><template id="lineTemplate"><div class="blood-line"><label>Blood group<select class="group"></select></label><label>Units<input class="qty" required type="number" min="1" max="1000" value="1"></label><button type="button" class="remove">Remove</button></div></template><fieldset id="conditions"><legend>Emergencies and severity</legend><p>Select all that apply. Adjust each demo score from 1 to 10. The highest selected score sets dispatch priority.</p><div id="choices"></div></fieldset><span role="alert" id="validation"></span><button>Queue request</button></form></section>
+<section id="exchangePanel"><h2>Hospital exchange</h2><p>Ask nearby hospitals for red-cell units from their own stock. The requesting hospital accepts an offer to start the shipment.</p>
+<form id="peerNeed"><label>Blood group<select id="peerGroup"></select></label><label>Units needed<input id="peerQty" type="number" min="1" max="1000" required value="1"></label><button>Ask hospitals</button></form>
+<h3>Open hospital requests</h3><div id="peerBoard"></div><p id="peerMessage" role="status"></p></section><section><h2>Hospital requests</h2><div id="dispatchControls"><p>Requests are allocated automatically after their submission minute ends. Higher severity takes priority, followed by earlier submission minute and shorter bank distance.</p></div><div id="journeys" aria-live="polite"></div><p id="notice" role="status"></p><div class="scroll"><table><thead><tr><th>Hospital</th><th>Minute (IST)</th><th>Emergency</th><th>Severity</th><th>Group</th><th>Bank distance</th><th>Allocated / requested</th></tr></thead><tbody id="rows"></tbody></table></div></section></main>
+<script src="/exchange.js"></script>
+<script>
+const el=id=>document.getElementById(id);
+let data,routeVersion=0;
+const doctor=location.pathname==='/doctor';
+document.querySelector('h1').textContent=doctor?'Doctor request portal':'Blood allocation desk';
+document.title=document.querySelector('h1').textContent+' | BloodLink';
+document.querySelector(doctor?'nav a[href="/doctor"]':'nav a[href="/allocation"]').setAttribute('aria-current','page');
+document.querySelector('.workspace a[href^="http://localhost:5173"]').href='http://localhost:5173/?from='+(doctor?'doctor':'allocation');
+el('requestPanel').hidden=!doctor;
+async function api(path,options){const r=await fetch(path,options);if(r.status===401){location.replace('/login');throw Error('Sign in required')}if(!r.ok){const problem=await r.json().catch(()=>({}));throw Error(typeof problem.detail==='string'?problem.detail:'Request failed ('+r.status+')')}return r.json()}
+function setupConditions(){
+ for(const [name,score] of Object.entries(data.defaults)){
+  const line=document.createElement('div');
+  const label=document.createElement('label');
+  const check=document.createElement('input');check.type='checkbox';check.value=name;
+  const number=document.createElement('input');number.type='number';number.min=1;number.max=10;number.required=true;number.value=score;number.disabled=true;
+  number.setAttribute('aria-label',name+' severity');
+  check.onchange=()=>{number.disabled=!check.checked};
+  label.append(check,name);line.append(label,number);el('choices').append(line);
+ }
+}
+function syncLines(){
+ const selects=[...el('lines').querySelectorAll('select')];
+ for(const select of selects){
+  for(const option of select.options)option.disabled=selects.some(other=>other!==select&&other.value===option.value);
+  select.closest('.blood-line').querySelector('.remove').disabled=selects.length===1;
+ }
+ el('addLine').disabled=selects.length===data.groups.length;
+}
+function addLine(){
+ const used=[...el('lines').querySelectorAll('select')].map(s=>s.value);
+ const row=el('lineTemplate').content.firstElementChild.cloneNode(true);
+ const select=row.querySelector('select');
+ select.replaceChildren(...data.groups.map(g=>new Option(g,g)));
+ select.value=data.groups.find(g=>!used.includes(g));
+ select.onchange=syncLines;
+ row.querySelector('.remove').onclick=()=>{row.remove();syncLines()};
+ el('lines').append(row);syncLines();
+}
+el('addLine').onclick=addLine;
+function options(id,items){el(id).replaceChildren(...items.map(([v,t])=>new Option(t,v)))}
+function project(lat,lon,z){const size=256*2**z;return [(lon+180)/360*size,(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*size]}
+function map(){
+ const box=el('map'),w=box.clientWidth,h=box.clientHeight;
+ const points=activeTrip?activeTrip.points:[data.bank,...data.hospitals.map(h=>[h.lat,h.lon])];
+ const coords=points.map(p=>project(...p,0));
+ const xs=coords.map(p=>p[0]),ys=coords.map(p=>p[1]);
+ const xmin=Math.min(...xs),xmax=Math.max(...xs),ymin=Math.min(...ys),ymax=Math.max(...ys);
+ const fit=Math.min(Math.max(1,w-60)/Math.max(.0001,xmax-xmin),Math.max(1,h-60)/Math.max(.0001,ymax-ymin));
+ const z=Math.max(1,Math.min(15,Math.floor(Math.log2(fit))));
+ const left=(xmin+xmax)/2*2**z-w/2,top=(ymin+ymax)/2*2**z-h/2;
+ box.replaceChildren();
+ for(let x=Math.floor(left/256);x<=Math.floor((left+w)/256);x++)for(let y=Math.floor(top/256);y<=Math.floor((top+h)/256);y++){
+ const tile=new Image();tile.alt='';tile.src='https://tile.openstreetmap.org/'+z+'/'+x+'/'+y+'.png';tile.style.left=x*256-left+'px';tile.style.top=y*256-top+'px';box.append(tile)}
+ function pin(node,lat,lon){const [x,y]=project(lat,lon,z);node.style.left=x-left+'px';node.style.top=y-top+'px';box.append(node)}
+ for(const site of data.hospitals){const b=document.createElement('button');b.textContent=site.id;b.title=site.name;b.setAttribute('aria-label',site.name);b.setAttribute('aria-pressed',Number(el('hospital').value)===site.id);b.disabled=!!data.signed_in_hospital && data.signed_in_hospital!==site.id;b.onclick=()=>{el('hospital').value=site.id;selectSite()};pin(b,site.lat,site.lon)}
+ const bank=document.createElement('b');bank.id='bank';bank.textContent='B';bank.title='Central supply bank';pin(bank,...data.bank);
+ const credit=document.createElement('a');credit.id='credit';credit.href='https://www.openstreetmap.org/copyright';credit.textContent='© OpenStreetMap contributors';box.append(credit);drawShipment(box,z,left,top)
+}
+async function selectSite(){
+ const version=++routeVersion,site=data.hospitals.find(x=>x.id===Number(el('hospital').value));map();
+ el('route').textContent=site.name+' · calculating ETA…';
+ try{const eta=await api('/eta/'+site.id);if(version!==routeVersion)return;
+ const link=document.createElement('a');link.href='https://www.google.com/maps/dir/?api=1&origin='+data.bank.join(',')+'&destination='+site.lat+','+site.lon+'&travelmode=driving';link.target='_blank';link.rel='noopener';link.textContent='Open driving directions';
+ el('route').replaceChildren(site.name+' · '+site.km.toFixed(1)+' km straight-line · '+eta.minutes+' min · '+eta.source+' · ',link)
+ }catch(e){if(version===routeVersion)el('route').textContent='ETA unavailable'}
+}
+let refreshVersion=0;
+async function refresh(){
+ const nextVersion=++refreshVersion;
+ const next=await api('/state');
+ if(nextVersion!==refreshVersion)return;
+ data=next;
+ if(data.signed_in_hospital){
+  for(const href of ['/allocation','/schema'])document.querySelector('nav a[href="'+href+'"]').hidden=true;
+  document.querySelector('a[href="/units.csv"]').hidden=true;
+ }
+ if(!el('hospital').options.length){options('hospital',data.hospitals.filter(h=>!data.signed_in_hospital||h.id===data.signed_in_hospital).map(h=>[h.id,h.id+'. '+h.name]));el('hospital').disabled=!!data.signed_in_hospital;addLine();setupConditions();selectSite()}
+ renderExchange();
+ el('stock').replaceChildren(...data.groups.map(g=>{
+  const b=data.balances[g], card=document.createElement('article'),title=document.createElement('strong'),detail=document.createElement('small');
+  title.textContent=g+' / '+b.remaining+' left';
+  detail.textContent=b.on_hand+' on hand / '+b.pending+' requested'+(b.shortage?' / '+b.shortage+' short':'');
+  card.append(title,detail);return card;
+ }));
+ el('rows').replaceChildren(...data.requests.map(r=>{const tr=document.createElement('tr');for(const v of [r.name,r.slot.slice(11,16),r.conditions_label,r.severity,r.blood_type,r.km.toFixed(1)+' km',r.allocated+' / '+r.quantity])tr.insertCell().textContent=v;return tr}))
+}
+async function submit(button,path,payload,message){button.disabled=true;try{const result=await api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});await refresh();el('notice').textContent=result.deliveries?.length===0?'No new units available to dispatch.':message}catch(e){el('notice').textContent=e.message}finally{button.disabled=false}}
+el('form').onsubmit=e=>{e.preventDefault();
+ const conditions=Array.from(el('choices').querySelectorAll('input:checked'),c=>({emergency:c.value,severity:Number(c.parentElement.nextElementSibling.value)}));
+ if(!conditions.length){el('choices').querySelector('input').focus();el('validation').textContent='Select at least one emergency.';return}
+ el('validation').textContent='';submit(e.submitter,'/requests',{hospital_id:+el('hospital').value,lines:[...el('lines').children].map(row=>({blood_type:row.querySelector('select').value,quantity:Number(row.querySelector('input').value)})),conditions},'Request queued.')};
+
+setInterval(()=>{if(!document.hidden)refresh().catch(()=>{})},5000);
+el('overview').onclick=()=>{++tripVersion;activeTrip=null;el('trip').textContent='';el('overview').hidden=true;map()};
+el('hospital').onchange=selectSite;window.onresize=()=>{if(data)map()};refresh().catch(e=>el('notice').textContent=e.message);
+</script></html>

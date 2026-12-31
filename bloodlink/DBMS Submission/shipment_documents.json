@@ -1,0 +1,66 @@
+[
+  {
+    "_id": 1,
+    "dispatched_at_utc": "2026-11-29 10:04:03",
+    "cargo": {
+      "blood_group": "O+",
+      "units": 1
+    },
+    "route": {
+      "origin": "Central supply bank",
+      "destination": "Rajajinagar Demo Hospital"
+    },
+    "reference": {
+      "central_request": 5,
+      "peer_offer": null
+    }
+  },
+  {
+    "_id": 2,
+    "dispatched_at_utc": "2026-11-29 10:04:03",
+    "cargo": {
+      "blood_group": "O+",
+      "units": 1
+    },
+    "route": {
+      "origin": "Central supply bank",
+      "destination": "Rajajinagar Demo Hospital"
+    },
+    "reference": {
+      "central_request": 6,
+      "peer_offer": null
+    }
+  },
+  {
+    "_id": 3,
+    "dispatched_at_utc": "2026-11-29 10:04:25",
+    "cargo": {
+      "blood_group": "O+",
+      "units": 1
+    },
+    "route": {
+      "origin": "Yelahanka Demo Hospital",
+      "destination": "Rajajinagar Demo Hospital"
+    },
+    "reference": {
+      "central_request": null,
+      "peer_offer": 1
+    }
+  },
+  {
+    "_id": 4,
+    "dispatched_at_utc": "2026-11-29 10:09:54",
+    "cargo": {
+      "blood_group": "B-",
+      "units": 2
+    },
+    "route": {
+      "origin": "Rajajinagar Demo Hospital",
+      "destination": "Yelahanka Demo Hospital"
+    },
+    "reference": {
+      "central_request": null,
+      "peer_offer": 2
+    }
+  }
+]

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+*.log
+__pycache__/
+*.pyc
+venv/
+.venv/
+bloodlink/.bloodlink-report-qa/
+bloodlink/database/bloodlink.sqlite3
+bloodlink/*.docx
+bloodlink/*.jpeg
